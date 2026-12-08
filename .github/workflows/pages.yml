@@ -10,6 +10,9 @@ permissions:
   contents: read
   pages: write
   id-token: write
+# Run the JavaScript actions on Node 24 (GitHub is retiring Node 20 on its runners).
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 concurrency:
   group: pages
   cancel-in-progress: true
@@ -20,7 +23,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       # Only the page itself is published (no README, screenshots or .gitignore).
       - run: mkdir _site && cp index.html app.js style.css rk-sysex.js rk-link.js rk-edits.js preview.js _site/
       - uses: actions/upload-pages-artifact@v3
