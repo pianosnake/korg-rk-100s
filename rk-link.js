@@ -215,7 +215,9 @@
       if (d[0] === 0xF0) {
         const m = R.parseSysex(d);
         if (!m) return;
-        if (m.type !== 'identity-other' && m.channel != null && !this.identified) this.markIdentified(m.channel);
+        // Only a reply counts as the keytar. 'unknown' includes our own requests (dump requests and the like): a port
+        // that loops our output back in (a virtual / thru port) used to make the page think a keytar answered.
+        if (!['identity-other', 'unknown'].includes(m.type) && m.channel != null && !this.identified) this.markIdentified(m.channel);
         if (this.waiter && this.waiter.match(m)) {
           const w = this.waiter; this.waiter = null; clearTimeout(w.timer); w.resolve(m);
           return;

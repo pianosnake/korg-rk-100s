@@ -60,6 +60,9 @@ button.icon:disabled { opacity: .45; cursor: default; }
 .status-line { margin-top: 2px; }
 #status-text { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 
+.preview-note { margin-top: 6px; padding: 5px 8px; border-radius: 6px; background: #ffd23f; color: #3a2a00; font-size: 11px; line-height: 1.35; }
+.preview-note b { font-weight: 800; }
+.preview-note[hidden] { display: none; }
 .caption { font-size: 9px; font-weight: 700; letter-spacing: .3px; color: #f4dede; margin-top: 6px; }
 
 
@@ -299,4 +302,45 @@ button.icon:disabled { opacity: .45; cursor: default; }
   .field.ccrow select.val { width: 110px; min-height: 24px; }
   .kbd .cents { font-size: 13px; }
   .save { font-size: 15px; padding: 5px 16px; }
+}
+
+/* ---------- phones (iPhone 14: 390 CSS px wide) ----------
+   One column: the red panel on top with the program list cut to 3 rows, the program's details under it. The page
+   still doesn't scroll: the list and the details scroll inside it. Rows get a fixed height so 3 of them fill the list
+   exactly, with a mouse or a finger. */
+@media (max-width: 600px) {
+  /* The red panel and the details scroll up together, so the details get the whole screen. The scrolling element is
+     the body (position: fixed, html stays overflow: hidden), not the document, so browser toolbars don't react. */
+  body { flex-direction: column; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .side { width: auto; height: auto; flex: none; border-right: 0; border-bottom: 4px solid var(--red-dark); }
+  /* The status message moves up under the logo, above FAVORITES, and takes no room when empty. */
+  .side > * { order: 2; }
+  .side > .brand { order: 0; }
+  .side > .status-line { order: 1; margin-top: -2px; min-height: 0; }
+  .side > .preview-note { order: 1; font-size: 13px; }
+  .list { flex: none; height: calc(3 * 25px + 2px); -webkit-overflow-scrolling: touch; }
+  .row { height: 25px; line-height: 24px; padding-top: 0; padding-bottom: 0; }
+  .details { flex: 1 0 auto; height: auto; overflow: visible; }
+  .details .empty { margin-top: 24px; }
+  /* GLOBAL takes the whole screen; the X in its header closes it. */
+  body.global-open .side { display: none; }
+}
+
+/* Phones, upright (above) or sideways (iPhone 14 landscape: 844 x 390, red column still on the left): the sections
+   in one column in this order, and SCALE, SHORT RIBBON and TIMBRE 1 in two columns. Up to 889px wide only: from 890
+   the sections are a 3-column grid with spans, which reordering would break. */
+@media (max-width: 600px), (max-height: 500px) and (max-width: 889px) {
+  /* The connection pill on the logo's line instead of under it: one line less. */
+  .brand { align-items: center; }
+  .logo { flex-direction: row; align-items: center; gap: 10px; }
+  .side-buttons { align-self: center; }
+  /* SCALE, SHORT RIBBON and TIMBRE 1 (class phone2), and the GLOBAL page's GLOBAL section (gsettings): two columns. */
+  .sect.phone2 .sect-body, .sect.gsettings .sect-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
+  /* PROGRAM, LONG RIBBON and ARPEGGIATOR stay two columns too, whatever the details pane's width (overrides the
+     @container rules above, which go to 1 column in a narrow pane). */
+  .sect.grid2 .sect-body, .sect.grid3 .sect-body, .sect.ribbon .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sect.ribbon .cols { gap: 0 12px; }
+  /* Order: PROGRAM, LONG RIBBON, ARPEGGIATOR, SHORT RIBBON, TIMBRE 1, SCALE. */
+  .sect-grid > .sect.grid3, .sect-grid > .sect.phone2 { order: 1; }
+  .sect-grid > .sect.scale { order: 2; }
 }

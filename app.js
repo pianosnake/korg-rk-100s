@@ -11,6 +11,7 @@
 
   const state = {
     programs: [],        // raw 352-byte arrays
+    preview: false,      // programs / favorites are the sample from preview.js, not this keytar's (never cached)
     decoded: [],         // decodeProgram() results
     favorites: null,     // 40 program numbers (5 banks x A..H)
     global: null,        // raw 164-byte global data (TABLE 7)
@@ -98,6 +99,12 @@
   function renderDetails() {
     const el = $('details');
     $('btn-global').classList.toggle('active', state.page === 'global');
+    // On a phone, GLOBAL takes the whole screen (style.css hides the red panel); its X brings the panel back.
+    const globalOpen = state.page === 'global';
+    if (document.body.classList.contains('global-open') !== globalOpen) {
+      document.body.classList.toggle('global-open', globalOpen);
+      el.scrollTop = 0; document.body.scrollTop = 0;       // each page opens at its top (the body scrolls on a phone)
+    }
     if (state.page === 'global') { el.innerHTML = globalPage(); renderPorts(); return; }
     const i = state.viewed;
     const stored = i != null ? state.decoded[i] : null;
@@ -152,7 +159,7 @@
       section('SCALE', [
         editor('SCALE', 'scaleType'),
         editor('SCALE KEY', 'scaleKey'),
-      ].join(''), ' grid1') +
+      ].join(''), ' grid1 phone2 scale') +
       section('ARPEGGIATOR', [
         editor('TYPE', 'arp'),
         editor('TIMBRE', 'arpTimbre'),
@@ -175,11 +182,11 @@
         editor('SETTING', 'shortRibbonSetting'),
         editor('MODULATION ASSIGN', 'shortRibbonAssign'),
         checkbox('MODULATION LOCK', 'shortRibbonLock'),
-      ].join(''), ' short') +
+      ].join(''), ' short phone2') +
       section('TIMBRE 1', [
         editor('WAVE', 't1Wave'),
         editor('WAVE SELECT', 't1PcmWave'),
-      ].join(''), ' grid1') +
+      ].join(''), ' grid1 phone2') +
       `</div>`;
   }
 
@@ -220,7 +227,7 @@
       .map(([k, gap]) => `<div class="bkey" style="--gap: ${gap}">${box(k)}</div>`).join('');
     return head + `<div class="sect-grid">` + ports +
       section('GLOBAL', gEditor('TRANSPOSE', 'transpose') + gEditor('VELOCITY CURVE', 'velCurve') +
-        gEditor('LONG RIBBON MIDI CH', 'ribbonMidiCh') + gInput('MASTER TUNE', 'masterTune', 'Hz'), ' grid1') +
+        gEditor('LONG RIBBON MIDI CH', 'ribbonMidiCh') + gInput('MASTER TUNE', 'masterTune', 'Hz'), ' grid1 gsettings') +
       section('USER SCALE', `<div class="kbd">${whites}${blacks}</div>`, ' uscale span2') +
       // CC# MAP: which CC each switch/ribbon parameter sends and receives. Two columns (1~32, 33~64) like the Sound Editor.
       section('CC# MAP', R.CC_MAP_NAMES.map((n, k) => {
@@ -271,11 +278,26 @@
     persist();
   }
 
-  function renderAll() { renderFavorites(); renderList(); renderDetails(); }
+  function renderAll() { renderFavorites(); renderList(); renderDetails(); renderPreviewNote(); }
+
+  // While the sample programs (preview.js) are shown: a banner saying so, and what to do to get the keytar's own.
+  function renderPreviewNote() {
+    const el = $('preview-note');
+    el.hidden = !state.preview;
+    $('programs-caption').textContent = state.preview ? 'SAMPLE PROGRAMS' : 'PROGRAMS';
+    if (!state.preview) return;
+    el.innerHTML = '<b>Sample programs</b>, not from your keytar. ' + (link.identified
+      ? 'Your RK-100S is connected: press the reload button (↻) to load its own programs.'
+      : 'Connect your RK-100S (USB or Bluetooth MIDI), then press the reload button (↻) to load its own programs.');
+  }
 
   function scrollToRow(i) {
     const el = $('list').querySelector(`.row[data-i="${i}"]`);
-    if (el) el.scrollIntoView({ block: 'nearest' });
+    if (!el) return;
+    // Scroll only the list (like scrollIntoView 'nearest'): on a phone the page scrolls too, and must stay where it is.
+    const list = $('list'), lr = list.getBoundingClientRect(), r = el.getBoundingClientRect();
+    if (r.top < lr.top + list.clientTop) list.scrollTop -= lr.top + list.clientTop - r.top;
+    else if (r.bottom > lr.top + list.clientTop + list.clientHeight) list.scrollTop += r.bottom - (lr.top + list.clientTop + list.clientHeight);
   }
 
   // ------------------------------------------------------------ selection
@@ -298,6 +320,7 @@
   // Like turning a knob on the keytar: lost on the next program change unless written on the keytar.
   function setField(i, key, v) {
     if (!link.connected) { setStatus('Not connected: cannot change it.'); renderDetails(); return; }
+    if (state.preview) { setStatus('These are sample programs: load the keytar\'s own (↻) before editing.'); renderDetails(); return; }
     if (i !== state.current) selectOnKeytar(i); // the edit buffer must hold this program first
     progEdits.change(i, state.decoded[i], key, v)
       .forEach(([id, sub, val]) => send(R.msg.parameterChange(link.channel, id, sub, val)));
@@ -355,11 +378,24 @@
   }
 
   function setCurrent(i, { scroll = true } = {}) {
-    state.current = i;
-    progEdits.clear(); // a program change reloads the stored program
-    state.viewed = i; // details follow the keytar
-    markRows(); renderFavorites(); renderDetails();
-    if (scroll) scrollToRow(i);
+    keepPageScroll(() => {
+      state.current = i;
+      progEdits.clear(); // a program change reloads the stored program
+      state.viewed = i; // details follow the keytar
+      markRows(); renderFavorites(); renderDetails();
+      if (scroll) scrollToRow(i);
+    });
+  }
+
+  // On a phone the whole page (the body) scrolls. Redrawing the details for a new program (a PC from the keytar) made
+  // MIDIWeb's WebKit jump it back to the top (2026-12-07; Chrome kept it): put it back where it was, now and once more
+  // after the next frame if it went to the top. Only for redraws of the same page: GLOBAL <-> program opens at the top.
+  function keepPageScroll(fn) {
+    const body = document.body, y = body.scrollTop, page = state.page;
+    fn();
+    if (!y || state.page !== page) return;
+    if (body.scrollTop !== y) body.scrollTop = y;
+    requestAnimationFrame(() => { if (body.scrollTop === 0 && state.page === page) body.scrollTop = y; });
   }
 
   // ------------------------------------------------------------ cache
@@ -367,6 +403,7 @@
   const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
   function persist() {
+    if (state.preview) return;
     try {
       localStorage.setItem('rk100s-simple-lib', JSON.stringify({
         programs: state.programs.map(toB64), favorites: state.favorites,
@@ -391,18 +428,18 @@
   function onKeytarSysex(m) {
     if (m.type === 'param' && state.current != null && state.decoded[state.current]) {
       // A field changed on the keytar itself.
-      if (progEdits.fromKeytar(state.current, state.decoded[state.current], m)) renderDetails();
+      if (progEdits.fromKeytar(state.current, state.decoded[state.current], m)) keepPageScroll(renderDetails);
       return;
     }
     // Unsolicited dumps (e.g. from the keytar's MIDI dump page, or after editing favorites).
     if (m.type === 'global') {
       setGlobal(m.data);
-      renderFavorites(); renderDetails();
+      keepPageScroll(() => { renderFavorites(); renderDetails(); });
       setStatus('Global settings updated from the keytar.');
     } else if (m.type === 'program' && m.number < R.NUM_PROGRAMS && state.programs.length) {
       state.programs[m.number] = m.data;
       state.decoded[m.number] = R.decodeProgram(m.data);
-      persist(); renderAll();
+      persist(); keepPageScroll(renderAll);
       setStatus(`Program ${pad3(m.number + 1)} updated from the keytar.`);
     }
   }
@@ -423,9 +460,10 @@
 
   function renderButtons() {
     $('btn-reload').disabled = !link.connected || state.busy;
-    const what = state.programs.length ? 'Reload' : 'Load programs';
+    const what = state.programs.length && !state.preview ? 'Reload' : 'Load programs';
     $('btn-reload').title = `${what}: receive all programs and favorites from the keytar`;
     $('btn-reload').setAttribute('aria-label', what);
+    renderPreviewNote();
   }
 
   // Find the keytar, then read what the page shows from it.
@@ -438,7 +476,7 @@
       await findCurrentProgram();
       renderAll();
       if (state.current != null) scrollToRow(state.current);
-      setStatus('Connected. Press the reload button (↻) to refresh.');
+      setStatus(state.preview ? 'Connected.' : 'Connected. Press the reload button (↻) to refresh.');
     } else {
       setStatus('Connected. Press the reload button (↻) to receive the 200 programs.');
     }
@@ -458,6 +496,7 @@
         if (i % 10 === 9) setStatus(`Receiving programs… ${i + 1}/200`);
       }
       state.programs = programs;
+      state.preview = false;   // the keytar's own programs replace the samples
       state.decoded = programs.map(R.decodeProgram);
       setGlobal(g.data);
       await findCurrentProgram();
@@ -543,7 +582,29 @@
   ['gesturestart', 'gesturechange', 'gestureend'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
   document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 
+  // Preview: with nothing cached (a first visit, or a device that has never loaded the keytar), show the programs
+  // and favorites in preview.js so the page can be looked at without a keytar. Never cached; replaced as soon as the
+  // keytar's own are loaded (receiveAll). Program edits are refused meanwhile, so nothing from the sample can be
+  // saved into a keytar. Selecting one still sends its Program Change.
+  function loadPreview() {
+    const s = document.createElement('script');
+    s.src = 'preview.js?v=1';
+    s.onload = () => {
+      const p = window.RK100S_PREVIEW;
+      if (!p || state.programs.length) return;
+      state.preview = true;
+      state.programs = p.programs.map(fromB64);
+      state.decoded = state.programs.map(R.decodeProgram);
+      state.favorites = p.favorites || null;
+      if (state.viewed == null) state.viewed = 0;   // show the first program's details right away
+      renderAll(); renderButtons();
+      if (!link.connected) setStatus('');   // the banner says what to do
+    };
+    document.head.appendChild(s);
+  }
+
   restore();
   renderAll();
+  if (!state.programs.length) loadPreview();
   link.init().then(() => link.autoConnect());
 })();
